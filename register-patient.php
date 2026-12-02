@@ -12,15 +12,20 @@ function escapeText(string $text): string
     );
 }
 
-// Create a security token for the form.
 if (empty($_SESSION["csrf_token"])) {
     $_SESSION["csrf_token"] = bin2hex(random_bytes(32));
 }
+
+$bloodGroups = [
+    "A+", "A-", "B+", "B-",
+    "AB+", "AB-", "O+", "O-"
+];
 
 $values = [
     "name" => "",
     "email" => "",
     "age" => "",
+    "blood_group" => "",
     "district" => "",
     "phone" => ""
 ];
@@ -30,7 +35,6 @@ $errors = [];
 $success = !empty($_SESSION["patient_registered"]);
 unset($_SESSION["patient_registered"]);
 
-// Process the registration form.
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
     foreach ($values as $field => $default) {
@@ -42,7 +46,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     $password = (string) ($_POST["password"] ?? "");
     $confirm = (string) ($_POST["confirm_password"] ?? "");
 
-    // Check form security token.
     if (!hash_equals(
         $_SESSION["csrf_token"],
         (string) ($_POST["csrf_token"] ?? "")
@@ -50,7 +53,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $errors[] = "Invalid form session. Please refresh.";
     }
 
-    // Validate name.
     if (
         strlen($values["name"]) < 2 ||
         strlen($values["name"]) > 100
@@ -58,7 +60,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $errors[] = "Enter a name of 2 to 100 characters.";
     }
 
-    // Validate email.
     if (
         !filter_var(
             $values["email"],
@@ -69,8 +70,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $errors[] = "Enter a valid email address.";
     }
 
-    // Validate patient age.
-    // Age 0 is allowed for infant patients.
     $age = filter_var(
         $values["age"],
         FILTER_VALIDATE_INT,
@@ -86,7 +85,17 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $errors[] = "Enter an age between 0 and 120.";
     }
 
-    // Validate district.
+    if (
+        $values["blood_group"] !== "" &&
+        !in_array(
+            $values["blood_group"],
+            $bloodGroups,
+            true
+        )
+    ) {
+        $errors[] = "Please select a valid blood group.";
+    }
+
     if (
         strlen($values["district"]) < 2 ||
         strlen($values["district"]) > 100
@@ -94,7 +103,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $errors[] = "Enter a valid district.";
     }
 
-    // Validate phone number.
     if (!preg_match(
         "/^\+?[0-9]{10,15}$/",
         $values["phone"]
@@ -102,7 +110,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $errors[] = "Enter a valid phone number (10-15 digits).";
     }
 
-    // Validate passwords.
     if (strlen($password) < 8) {
         $errors[] =
             "Password must contain at least 8 characters.";
@@ -112,7 +119,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $errors[] = "Passwords do not match.";
     }
 
-    // Save to database if there are no errors.
     if (empty($errors)) {
 
         $pdo = null;
@@ -120,10 +126,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         try {
             $pdo = getDatabaseConnection();
 
-            // Both records must save successfully.
             $pdo->beginTransaction();
 
-            // Step 1: Create login account.
             $userStatement = $pdo->prepare(
                 "INSERT INTO users
                  (name, email, password_hash, role)
@@ -139,27 +143,30 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 )
             ]);
 
-            // Get the newly created user ID.
             $userId = (int) $pdo->lastInsertId();
 
-            // Step 2: Create patient profile.
             $patientStatement = $pdo->prepare(
                 "INSERT INTO patients
-                 (user_id, age, district, phone)
-                 VALUES (?, ?, ?, ?)"
+                 (user_id, name, email, age, blood_group, district, phone)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)"
             );
 
             $patientStatement->execute([
                 $userId,
+                $values["name"],
+                $values["email"],
                 $age,
+                $values["blood_group"] !== ""
+                    ? $values["blood_group"]
+                    : null,
                 $values["district"],
                 $values["phone"]
             ]);
 
-            // Save both records permanently.
             $pdo->commit();
 
             $_SESSION["patient_registered"] = true;
+
             $_SESSION["csrf_token"] =
                 bin2hex(random_bytes(32));
 
@@ -172,7 +179,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         } catch (PDOException $e) {
 
-            // Undo partial registration.
             if (
                 $pdo instanceof PDO &&
                 $pdo->inTransaction()
@@ -331,7 +337,8 @@ h1 {
     font-weight: bold;
 }
 
-.field input {
+.field input,
+.field select {
     width: 100%;
     padding: 13px 14px;
     border: 1px solid #d6d3ce;
@@ -342,9 +349,16 @@ h1 {
     color: var(--ink);
 }
 
-.field input:focus {
+.field input:focus,
+.field select:focus {
     outline: 1px solid var(--red);
     border-color: var(--red);
+}
+
+.field-help {
+    color: var(--gray);
+    font-size: 12px;
+    line-height: 1.5;
 }
 
 .note {
@@ -380,7 +394,6 @@ button:hover {
     border: 1px solid #b5d9bf;
 }
 
-/* Sign In link in the successful registration message */
 .alert-success a {
     display: inline-block;
     margin-top: 10px;
@@ -467,8 +480,6 @@ footer {
 
     </div>
 
-    <!-- UPDATED SUCCESS MESSAGE -->
-
     <?php if ($success): ?>
 
         <div class="alert alert-success" role="status">
@@ -523,8 +534,6 @@ footer {
 
             <div class="form-grid">
 
-                <!-- FULL NAME -->
-
                 <div class="field full">
 
                     <label for="name">
@@ -543,8 +552,6 @@ footer {
                     >
 
                 </div>
-
-                <!-- EMAIL -->
 
                 <div class="field">
 
@@ -565,8 +572,6 @@ footer {
 
                 </div>
 
-                <!-- AGE -->
-
                 <div class="field">
 
                     <label for="age">
@@ -586,7 +591,41 @@ footer {
 
                 </div>
 
-                <!-- DISTRICT -->
+                <div class="field">
+
+                    <label for="blood_group">
+                        Patient Blood Group
+                    </label>
+
+                    <select
+                        id="blood_group"
+                        name="blood_group"
+                    >
+
+                        <option value="">
+                            Select if known
+                        </option>
+
+                        <?php foreach ($bloodGroups as $group): ?>
+
+                            <option
+                                value="<?= escapeText($group) ?>"
+                                <?= $values["blood_group"] === $group
+                                    ? "selected" : "" ?>
+                            >
+                                <?= escapeText($group) ?>
+                            </option>
+
+                        <?php endforeach; ?>
+
+                    </select>
+
+                    <span class="field-help">
+                        Leave blank if your blood group
+                        has not been confirmed.
+                    </span>
+
+                </div>
 
                 <div class="field">
 
@@ -605,8 +644,6 @@ footer {
                     >
 
                 </div>
-
-                <!-- PHONE -->
 
                 <div class="field">
 
@@ -627,8 +664,6 @@ footer {
 
                 </div>
 
-                <!-- PASSWORD -->
-
                 <div class="field">
 
                     <label for="password">
@@ -646,8 +681,6 @@ footer {
                     >
 
                 </div>
-
-                <!-- CONFIRM PASSWORD -->
 
                 <div class="field">
 
@@ -675,6 +708,9 @@ footer {
                 If the patient is a child,
                 a parent or guardian should
                 manage the account.
+
+                Only provide a blood group if it
+                is known and confirmed.
             </p>
 
             <button type="submit">
