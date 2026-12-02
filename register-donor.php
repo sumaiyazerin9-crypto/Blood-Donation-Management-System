@@ -4,12 +4,12 @@ declare(strict_types=1);
 session_start();
 require_once __DIR__ . "/config/db.php";
 
-// Protect the form against unwanted submissions.
 if (empty($_SESSION["csrf_token"])) {
     $_SESSION["csrf_token"] = bin2hex(random_bytes(32));
 }
 
-function escapeText(string $text): string {
+function escapeText(string $text): string
+{
     return htmlspecialchars($text, ENT_QUOTES, "UTF-8");
 }
 
@@ -67,10 +67,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     $age = filter_var(
         $values["age"],
         FILTER_VALIDATE_INT,
-        ["options" => [
-            "min_range" => 18,
-            "max_range" => 100
-        ]]
+        [
+            "options" => [
+                "min_range" => 18,
+                "max_range" => 100
+            ]
+        ]
     );
 
     if ($age === false) {
@@ -108,13 +110,13 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     }
 
     if (empty($errors)) {
+
         $pdo = null;
 
         try {
             $pdo = getDatabaseConnection();
             $pdo->beginTransaction();
 
-            // Create the donor's login account.
             $userStatement = $pdo->prepare(
                 "INSERT INTO users
                  (name, email, password_hash, role)
@@ -129,16 +131,17 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
             $userId = (int) $pdo->lastInsertId();
 
-            // Create the donor profile.
             $donorStatement = $pdo->prepare(
                 "INSERT INTO donors
-                 (user_id, age, blood_group,
+                 (user_id, name, email, age, blood_group,
                   district, phone, availability)
-                 VALUES (?, ?, ?, ?, ?, 1)"
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 1)"
             );
 
             $donorStatement->execute([
                 $userId,
+                $values["name"],
+                $values["email"],
                 $age,
                 $values["blood_group"],
                 $values["district"],
@@ -362,7 +365,6 @@ button:hover {
     border: 1px solid #b5d9bf;
 }
 
-/* Sign In link in the successful registration message */
 .alert-success a {
     display: inline-block;
     margin-top: 10px;
@@ -441,8 +443,6 @@ footer {
                 when blood requests are submitted.
             </p>
         </div>
-
-        <!-- UPDATED SUCCESS MESSAGE -->
 
         <?php if ($success): ?>
             <div class="alert alert-success" role="status">
