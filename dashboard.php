@@ -1,45 +1,41 @@
 <?php
-session_start();
+declare(strict_types=1);
 
+session_start();
 require_once __DIR__ . "/config/db.php";
 
-function escapeText($text)
+function escapeText($value): string
 {
-    return htmlspecialchars(
-        (string) $text,
-        ENT_QUOTES,
-        "UTF-8"
-    );
+    return htmlspecialchars((string) $value, ENT_QUOTES, "UTF-8");
 }
 
-// Only logged-in donors and patients can access this page.
 if (
     !isset($_SESSION["user_id"], $_SESSION["role"]) ||
-    !in_array(
-        $_SESSION["role"],
-        ["donor", "patient"],
-        true
-    )
+    !in_array($_SESSION["role"], ["donor", "patient"], true)
 ) {
     header("Location: login.php");
     exit;
 }
 
 $userId = (int) $_SESSION["user_id"];
-$role = $_SESSION["role"];
+$role = (string) $_SESSION["role"];
 
 $pageTitle = $role === "donor"
     ? "Donor Dashboard"
     : "Patient Dashboard";
 
+$bloodGroups = [
+    "A+", "A-", "B+", "B-",
+    "AB+", "AB-", "O+", "O-"
+];
+
 $profile = false;
+$recentRequests = [];
 $error = "";
 $success = "";
 
-// Generate security tokens.
 if (empty($_SESSION["logout_csrf"])) {
-    $_SESSION["logout_csrf"] =
-        bin2hex(random_bytes(32));
+    $_SESSION["logout_csrf"] = bin2hex(random_bytes(32));
 }
 
 if (
@@ -50,16 +46,35 @@ if (
         bin2hex(random_bytes(32));
 }
 
-// Display the message after a successful update.
-if (!empty($_SESSION["availability_updated"])) {
-    $success = "Your availability has been updated successfully.";
-    unset($_SESSION["availability_updated"]);
+if (
+    $role === "patient" &&
+    empty($_SESSION["blood_group_csrf"])
+) {
+    $_SESSION["blood_group_csrf"] =
+        bin2hex(random_bytes(32));
 }
+
+if (
+    $role === "donor" &&
+    !empty($_SESSION["availability_updated"])
+) {
+    $success = "Your availability has been updated successfully.";
+}
+
+unset($_SESSION["availability_updated"]);
+
+if (
+    $role === "patient" &&
+    !empty($_SESSION["blood_group_updated"])
+) {
+    $success = "Your blood group has been updated successfully.";
+}
+
+unset($_SESSION["blood_group_updated"]);
 
 try {
     $pdo = getDatabaseConnection();
 
-    // Load the correct profile for the logged-in user.
     if ($role === "donor") {
 
         $statement = $pdo->prepare(
@@ -90,6 +105,7 @@ try {
                 u.name,
                 u.email,
                 p.age,
+                p.blood_group,
                 p.district,
                 p.phone
              FROM users AS u
@@ -102,69 +118,46 @@ try {
     }
 
     $statement->execute([$userId]);
-
     $profile = $statement->fetch(PDO::FETCH_ASSOC);
 
     if (!$profile) {
+
         $error = "Your profile could not be found.";
-    }
 
-    // Process donor availability updates.
-    if ($_SERVER["REQUEST_METHOD"] === "POST") {
+    } elseif ($_SERVER["REQUEST_METHOD"] === "POST") {
 
-        // Patients cannot update donor availability.
-        if ($role !== "donor") {
-            http_response_code(403);
-            exit("Access denied.");
-        }
+        $submittedToken =
+            (string) ($_POST["csrf_token"] ?? "");
 
-        if (!$profile) {
-            $error = "Unable to find your donor profile.";
-
-        } else {
-
-            $submittedToken =
-                (string) ($_POST["csrf_token"] ?? "");
+        if ($role === "donor") {
 
             $expectedToken =
                 (string) $_SESSION["availability_csrf"];
 
-            $newAvailability =
+            $availability =
                 (string) ($_POST["availability"] ?? "");
 
-            // Validate the security token.
-            if (
-                !hash_equals(
-                    $expectedToken,
-                    $submittedToken
-                )
-            ) {
+            if (!hash_equals($expectedToken, $submittedToken)) {
+
                 $error = "Invalid request. Refresh the page and try again.";
 
-            } elseif (
-                !in_array(
-                    $newAvailability,
-                    ["1", "0"],
-                    true
-                )
-            ) {
+            } elseif (!in_array($availability, ["0", "1"], true)) {
+
                 $error = "Please select a valid availability status.";
 
             } else {
 
-                // Update only the logged-in donor's record.
-                $updateStatement = $pdo->prepare(
+                $update = $pdo->prepare(
                     "UPDATE donors
                      SET availability = ?
                      WHERE user_id = ?"
                 );
 
-                $updateStatement->execute([
-                    (int) $newAvailability,
+                $update->execute([
+                    (int) $availability,
                     $userId
                 ]);
 
-                // Generate a fresh security token.
                 $_SESSION["availability_csrf"] =
                     bin2hex(random_bytes(32));
 
@@ -173,38 +166,100 @@ try {
                 header("Location: dashboard.php", true, 303);
                 exit;
             }
+
+        } else {
+
+            $expectedToken =
+                (string) $_SESSION["blood_group_csrf"];
+
+            $bloodGroup = trim(
+                (string) ($_POST["blood_group"] ?? "")
+            );
+
+            if (!hash_equals($expectedToken, $submittedToken)) {
+
+                $error = "Invalid request. Refresh the page and try again.";
+
+            } elseif (!in_array($bloodGroup, $bloodGroups, true)) {
+
+                $error = "Please select a valid blood group.";
+
+            } else {
+
+                $update = $pdo->prepare(
+                    "UPDATE patients
+                     SET blood_group = ?
+                     WHERE user_id = ?"
+                );
+
+                $update->execute([
+                    $bloodGroup,
+                    $userId
+                ]);
+
+                $_SESSION["blood_group_csrf"] =
+                    bin2hex(random_bytes(32));
+
+                $_SESSION["blood_group_updated"] = true;
+
+                header("Location: dashboard.php", true, 303);
+                exit;
+            }
         }
     }
 
-} catch (PDOException $e) {
+    if ($role === "patient" && $profile) {
 
-    error_log($e->getMessage());
+        $requestStatement = $pdo->prepare(
+            "SELECT
+                br.request_id,
+                br.blood_group,
+                br.quantity_bags,
+                br.status,
+                br.request_date,
+                h.hospital_name,
+                h.district AS hospital_district
+             FROM blood_requests AS br
+             INNER JOIN hospitals AS h
+                ON br.hospital_id = h.hospital_id
+             WHERE br.patient_id = ?
+             ORDER BY br.request_date DESC, br.request_id DESC
+             LIMIT 5"
+        );
 
-    $error = "Unable to load or update your profile.";
+        $requestStatement->execute([
+            (int) $profile["patient_id"]
+        ]);
+
+        $recentRequests = $requestStatement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+} catch (PDOException $exception) {
+
+    error_log($exception->getMessage());
+
+    $error = "Unable to load or update your profile. Please try again.";
 }
 
-// Prepare profile information for display.
 $fields = [];
 
 if ($profile) {
 
-    $formattedUserId = "USR-" .
-        str_pad(
-            (string) (int) $profile["user_id"],
+    $formattedUserId = "USR-" . str_pad(
+        (string) (int) $profile["user_id"],
+        4,
+        "0",
+        STR_PAD_LEFT
+    );
+
+    if ($role === "donor") {
+
+        $formattedDonorId = "DNR-" . str_pad(
+            (string) (int) $profile["donor_id"],
             4,
             "0",
             STR_PAD_LEFT
         );
-
-    if ($role === "donor") {
-
-        $formattedDonorId = "DNR-" .
-            str_pad(
-                (string) (int) $profile["donor_id"],
-                4,
-                "0",
-                STR_PAD_LEFT
-            );
 
         $fields = [
             "User ID" => $formattedUserId,
@@ -215,21 +270,19 @@ if ($profile) {
             "District" => $profile["district"],
             "Phone Number" => $profile["phone"],
             "Blood Group" => $profile["blood_group"],
-            "Availability" =>
-                (int) $profile["availability"] === 1
-                    ? "Available"
-                    : "Unavailable"
+            "Availability" => (int) $profile["availability"] === 1
+                ? "Available"
+                : "Unavailable"
         ];
 
     } else {
 
-        $formattedPatientId = "PAT-" .
-            str_pad(
-                (string) (int) $profile["patient_id"],
-                4,
-                "0",
-                STR_PAD_LEFT
-            );
+        $formattedPatientId = "PAT-" . str_pad(
+            (string) (int) $profile["patient_id"],
+            4,
+            "0",
+            STR_PAD_LEFT
+        );
 
         $fields = [
             "User ID" => $formattedUserId,
@@ -237,281 +290,394 @@ if ($profile) {
             "Full Name" => $profile["name"],
             "Email Address" => $profile["email"],
             "Age" => $profile["age"],
+            "Blood Group" => $profile["blood_group"] ?: "Not provided",
             "District" => $profile["district"],
             "Phone Number" => $profile["phone"]
         ];
     }
 }
+
+$statusClasses = [
+    "Pending" => "pending",
+    "Approved" => "approved",
+    "Rejected" => "rejected",
+    "Fulfilled" => "fulfilled",
+    "Cancelled" => "cancelled"
+];
 ?>
 
 <!DOCTYPE html>
 <html lang="en">
 
 <head>
-<meta charset="UTF-8">
+    <meta charset="UTF-8">
 
-<meta name="viewport"
-      content="width=device-width, initial-scale=1.0">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
 
-<title>
-    <?= escapeText($pageTitle) ?> | Blood Donation
-</title>
+    <title>
+        <?= escapeText($pageTitle) ?> | Blood Donation
+    </title>
 
-<style>
-:root {
-    --red: #8c2634;
-    --dark-red: #6f1b29;
-    --ink: #262626;
-    --gray: #686868;
-    --cream: #f7f5f1;
-    --border: #e4ded6;
-}
+    <style>
+        :root {
+            --red: #8c2634;
+            --dark-red: #6f1b29;
+            --ink: #262626;
+            --gray: #686868;
+            --cream: #f7f5f1;
+            --border: #e4ded6;
+        }
 
-* {
-    box-sizing: border-box;
-}
+        * {
+            box-sizing: border-box;
+        }
 
-body {
-    margin: 0;
-    background: var(--cream);
-    color: var(--ink);
-    font-family: Arial, Helvetica, sans-serif;
-}
+        body {
+            margin: 0;
+            background: var(--cream);
+            color: var(--ink);
+            font-family: Arial, Helvetica, sans-serif;
+        }
 
-.container {
-    width: min(1050px, 90%);
-    margin: auto;
-}
+        .container {
+            width: min(1050px, 90%);
+            margin: auto;
+        }
 
-header {
-    background: white;
-    border-bottom: 1px solid var(--border);
-    padding: 22px 0;
-}
+        header {
+            background: white;
+            border-bottom: 1px solid var(--border);
+            padding: 22px 0;
+        }
 
-.nav {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 20px;
-}
+        .nav {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 20px;
+        }
 
-.logo {
-    font-family: Georgia, serif;
-    font-size: 23px;
-    font-weight: bold;
-    color: var(--red);
-    text-decoration: none;
-}
+        .logo {
+            font-family: Georgia, serif;
+            font-size: 23px;
+            font-weight: bold;
+            color: var(--red);
+            text-decoration: none;
+        }
 
-button {
-    background: var(--red);
-    color: white;
-    border: none;
-    padding: 12px 23px;
-    font-weight: bold;
-    font-size: 13px;
-    cursor: pointer;
-}
+        button,
+        .action-button {
+            background: var(--red);
+            color: white;
+            border: none;
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+        }
 
-button:hover {
-    background: var(--dark-red);
-}
+        button {
+            padding: 12px 23px;
+        }
 
-main {
-    padding: 65px 0 90px;
-    min-height: 75vh;
-}
+        button:hover,
+        .action-button:hover {
+            background: var(--dark-red);
+        }
 
-.label {
-    color: var(--red);
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 2px;
-    font-weight: bold;
-}
+        button:focus-visible,
+        .action-button:focus-visible {
+            outline: 2px solid var(--red);
+            outline-offset: 3px;
+        }
 
-h1 {
-    font-family: Georgia, serif;
-    font-size: clamp(35px, 5vw, 52px);
-    font-weight: normal;
-    margin: 15px 0;
-}
+        main {
+            padding: 65px 0 90px;
+            min-height: 75vh;
+        }
 
-.intro {
-    color: var(--gray);
-    font-size: 15px;
-    line-height: 1.8;
-    margin-bottom: 38px;
-}
+        .label {
+            color: var(--red);
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            font-weight: bold;
+        }
 
-.card {
-    background: white;
-    border: 1px solid var(--border);
-    padding: 36px;
-    margin-bottom: 25px;
-}
+        h1 {
+            font-family: Georgia, serif;
+            font-size: clamp(35px, 5vw, 52px);
+            font-weight: normal;
+            margin: 15px 0;
+        }
 
-.card h2 {
-    font-family: Georgia, serif;
-    font-weight: normal;
-    font-size: 26px;
-    margin: 0 0 25px;
-}
+        .intro {
+            color: var(--gray);
+            font-size: 15px;
+            line-height: 1.8;
+            margin-bottom: 38px;
+        }
 
-.details {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 26px;
-}
+        .card {
+            background: white;
+            border: 1px solid var(--border);
+            padding: 36px;
+            margin-bottom: 25px;
+        }
 
-.detail {
-    border-bottom: 1px solid var(--border);
-    padding-bottom: 15px;
-}
+        .card h2 {
+            font-family: Georgia, serif;
+            font-weight: normal;
+            font-size: 26px;
+            margin: 0 0 25px;
+        }
 
-.detail-label {
-    display: block;
-    font-size: 12px;
-    color: var(--gray);
-    margin-bottom: 9px;
-}
+        .details {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 26px;
+        }
 
-.detail-value {
-    font-size: 15px;
-    font-weight: bold;
-    overflow-wrap: anywhere;
-}
+        .detail {
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 15px;
+        }
 
-/* DONOR AVAILABILITY */
+        .detail-label {
+            display: block;
+            font-size: 12px;
+            color: var(--gray);
+            margin-bottom: 9px;
+        }
 
-.availability-description {
-    color: var(--gray);
-    font-size: 14px;
-    line-height: 1.8;
-    margin-bottom: 25px;
-}
+        .detail-value {
+            font-size: 15px;
+            font-weight: bold;
+            overflow-wrap: anywhere;
+        }
 
-.availability-form {
-    max-width: 430px;
-}
+        .form-description,
+        .service-description {
+            color: var(--gray);
+            font-size: 14px;
+            line-height: 1.8;
+            margin-bottom: 25px;
+        }
 
-.availability-form label {
-    display: block;
-    margin-bottom: 10px;
-    font-size: 13px;
-    font-weight: bold;
-}
+        .profile-form {
+            max-width: 430px;
+        }
 
-.availability-form select {
-    width: 100%;
-    padding: 14px;
-    margin-bottom: 20px;
-    border: 1px solid #d6d3ce;
-    border-radius: 3px;
-    font-size: 14px;
-    font-family: inherit;
-    background: white;
-    color: var(--ink);
-}
+        .profile-form label {
+            display: block;
+            margin-bottom: 10px;
+            font-size: 13px;
+            font-weight: bold;
+        }
 
-.availability-form select:focus {
-    border-color: var(--red);
-    outline: 1px solid var(--red);
-}
+        .profile-form select {
+            width: 100%;
+            padding: 14px;
+            margin-bottom: 20px;
+            border: 1px solid #d6d3ce;
+            border-radius: 3px;
+            font-size: 14px;
+            font-family: inherit;
+            background: white;
+            color: var(--ink);
+        }
 
-.availability-form button {
-    padding: 15px 28px;
-}
+        .profile-form select:focus {
+            border-color: var(--red);
+            outline: 1px solid var(--red);
+        }
 
-/* PATIENT DONOR SEARCH */
+        .profile-form button {
+            padding: 15px 28px;
+        }
 
-.search-description {
-    color: var(--gray);
-    font-size: 14px;
-    line-height: 1.8;
-    max-width: 650px;
-    margin-bottom: 25px;
-}
+        .action-button {
+            display: inline-block;
+            padding: 15px 27px;
+            text-decoration: none;
+        }
 
-.search-button {
-    display: inline-block;
-    background: var(--red);
-    color: white;
-    padding: 15px 27px;
-    text-decoration: none;
-    font-size: 13px;
-    font-weight: bold;
-    transition: background .2s;
-}
+        .alert {
+            padding: 17px 20px;
+            margin-bottom: 25px;
+            font-size: 14px;
+            line-height: 1.7;
+        }
 
-.search-button:hover {
-    background: var(--dark-red);
-}
+        .alert-success {
+            background: #eaf7ee;
+            border: 1px solid #b5d9bf;
+            color: #225b34;
+        }
 
-.search-button:focus-visible {
-    outline: 2px solid var(--red);
-    outline-offset: 4px;
-}
+        .alert-error {
+            background: #fff0f1;
+            border: 1px solid #eac5cc;
+            color: var(--red);
+        }
 
-/* MESSAGES */
+        .request-table-wrap {
+            width: 100%;
+            overflow-x: auto;
+            margin-bottom: 22px;
+        }
 
-.alert {
-    padding: 17px 20px;
-    margin-bottom: 25px;
-    font-size: 14px;
-    line-height: 1.7;
-}
+        .request-table {
+            width: 100%;
+            min-width: 690px;
+            border-collapse: collapse;
+        }
 
-.alert-success {
-    background: #eaf7ee;
-    border: 1px solid #b5d9bf;
-    color: #225b34;
-}
+        .request-table th,
+        .request-table td {
+            padding: 15px 13px;
+            border-bottom: 1px solid var(--border);
+            text-align: left;
+            font-size: 13px;
+            white-space: nowrap;
+        }
 
-.alert-error {
-    background: #fff0f1;
-    border: 1px solid #eac5cc;
-    color: var(--red);
-}
+        .request-table th {
+            background: #faf9f7;
+            color: var(--gray);
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: .4px;
+        }
 
-.note {
-    margin-top: 25px;
-    padding: 20px;
-    border-left: 3px solid var(--red);
-    background: white;
-    font-size: 13px;
-    line-height: 1.8;
-    color: var(--gray);
-}
+        .request-table tbody tr:last-child td {
+            border-bottom: none;
+        }
 
-footer {
-    border-top: 1px solid var(--border);
-    text-align: center;
-    padding: 25px;
-    color: var(--gray);
-    font-size: 12px;
-}
+        .request-id {
+            color: var(--red);
+            font-weight: bold;
+        }
 
-@media (max-width: 650px) {
+        .request-hospital {
+            font-weight: bold;
+        }
 
-    .details {
-        grid-template-columns: 1fr;
-    }
+        .hospital-district {
+            display: block;
+            margin-top: 5px;
+            color: var(--gray);
+            font-size: 11px;
+        }
 
-    .card {
-        padding: 25px;
-    }
+        .request-status {
+            display: inline-block;
+            padding: 6px 9px;
+            border-radius: 3px;
+            font-size: 11px;
+            font-weight: bold;
+        }
 
-    main {
-        padding: 45px 0;
-    }
+        .status-pending {
+            background: #fff4df;
+            color: #875b0b;
+        }
 
-    .nav {
-        flex-wrap: wrap;
-    }
-}
-</style>
+        .status-approved {
+            background: #eaf2ff;
+            color: #24549a;
+        }
+
+        .status-rejected {
+            background: #fff0f1;
+            color: #8c2634;
+        }
+
+        .status-fulfilled {
+            background: #eaf7ee;
+            color: #225b34;
+        }
+
+        .status-cancelled {
+            background: #eeeeee;
+            color: #555555;
+        }
+
+        .empty-requests {
+            padding: 22px;
+            background: #faf9f7;
+            border: 1px solid var(--border);
+            color: var(--gray);
+            font-size: 14px;
+            line-height: 1.8;
+            margin-bottom: 22px;
+        }
+
+        .note {
+            margin-top: 25px;
+            padding: 20px;
+            border-left: 3px solid var(--red);
+            background: white;
+            font-size: 13px;
+            line-height: 1.8;
+            color: var(--gray);
+        }
+
+        .request-links {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        .secondary-link {
+            display: inline-block;
+            padding: 15px 22px;
+            border: 1px solid var(--border);
+            background: white;
+            color: var(--ink);
+            font-size: 13px;
+            font-weight: bold;
+            text-decoration: none;
+        }
+
+        .secondary-link:hover {
+            border-color: var(--red);
+            color: var(--red);
+        }
+
+        footer {
+            border-top: 1px solid var(--border);
+            text-align: center;
+            padding: 25px;
+            color: var(--gray);
+            font-size: 12px;
+        }
+
+        @media (max-width: 650px) {
+
+            .details {
+                grid-template-columns: 1fr;
+            }
+
+            .card {
+                padding: 25px;
+            }
+
+            main {
+                padding: 45px 0;
+            }
+
+            .nav {
+                flex-wrap: wrap;
+            }
+
+            .action-button,
+            .secondary-link {
+                width: 100%;
+                text-align: center;
+            }
+        }
+    </style>
 </head>
 
 <body>
@@ -536,192 +702,366 @@ footer {
             </button>
 
         </form>
-
     </div>
 </header>
 
 <main>
+    <div class="container">
 
-<div class="container">
-
-    <div class="label">
-        My Account
-    </div>
-
-    <h1>
-        <?= escapeText($pageTitle) ?>
-    </h1>
-
-    <p class="intro">
-        Welcome,
-        <strong>
-            <?= escapeText(
-                $profile["name"] ??
-                $_SESSION["display_name"] ??
-                "User"
-            ) ?>
-        </strong>.
-        Your registered information is
-        displayed below.
-    </p>
-
-    <?php if ($success !== ""): ?>
-
-        <div class="alert alert-success" role="status">
-            <?= escapeText($success) ?>
+        <div class="label">
+            My Account
         </div>
 
-    <?php endif; ?>
+        <h1>
+            <?= escapeText($pageTitle) ?>
+        </h1>
 
-    <?php if ($error !== ""): ?>
+        <p class="intro">
+            Welcome,
+            <strong>
+                <?= escapeText(
+                    $profile["name"] ??
+                    $_SESSION["display_name"] ??
+                    "User"
+                ) ?>
+            </strong>.
+            Your registered information is displayed below.
+        </p>
 
-        <div class="alert alert-error" role="alert">
-            <?= escapeText($error) ?>
-        </div>
+        <?php if ($success !== ""): ?>
 
-    <?php elseif ($profile): ?>
-
-        <!-- PROFILE INFORMATION -->
-
-        <section class="card">
-
-            <h2>My Profile</h2>
-
-            <div class="details">
-
-                <?php foreach ($fields as $label => $value): ?>
-
-                    <div class="detail">
-
-                        <span class="detail-label">
-                            <?= escapeText($label) ?>
-                        </span>
-
-                        <span class="detail-value">
-                            <?= escapeText($value) ?>
-                        </span>
-
-                    </div>
-
-                <?php endforeach; ?>
-
-            </div>
-
-        </section>
-
-        <!-- DONOR-ONLY AVAILABILITY UPDATE -->
-
-        <?php if ($role === "donor"): ?>
-
-            <section class="card">
-
-                <h2>Update My Availability</h2>
-
-                <p class="availability-description">
-                    Let the system know whether you
-                    are currently available to be
-                    contacted about potential blood
-                    donation requests.
-                </p>
-
-                <form
-                    method="POST"
-                    action="dashboard.php"
-                    class="availability-form"
-                >
-
-                    <input
-                        type="hidden"
-                        name="csrf_token"
-                        value="<?= escapeText(
-                            $_SESSION["availability_csrf"]
-                        ) ?>"
-                    >
-
-                    <label for="availability">
-                        Availability Status
-                    </label>
-
-                    <select
-                        id="availability"
-                        name="availability"
-                        required
-                    >
-
-                        <option
-                            value="1"
-                            <?= (int) $profile["availability"] === 1
-                                ? "selected" : "" ?>
-                        >
-                            Available
-                        </option>
-
-                        <option
-                            value="0"
-                            <?= (int) $profile["availability"] === 0
-                                ? "selected" : "" ?>
-                        >
-                            Unavailable
-                        </option>
-
-                    </select>
-
-                    <button type="submit">
-                        Save Availability
-                    </button>
-
-                </form>
-
-                <div class="note">
-                    Availability indicates your
-                    willingness to be contacted.
-                    It does not confirm medical
-                    eligibility to donate blood.
-                </div>
-
-            </section>
-
-        <?php else: ?>
-
-            <!-- PATIENT DONOR SEARCH -->
-
-            <section class="card">
-
-                <h2>Find Available Donors</h2>
-
-                <p class="search-description">
-                    Looking for a blood donor?
-                    Search our registered donor network
-                    using blood group and district.
-                    You can view donors who have
-                    currently marked themselves
-                    as available.
-                </p>
-
-                <a
-                    href="search-donors.php"
-                    class="search-button"
-                >
-                    Search Available Donors &rarr;
-                </a>
-
-            </section>
-
-            <!-- PATIENT INFORMATION -->
-
-            <div class="note">
-                Your patient information is loaded
-                from MySQL. Blood request management
-                will be added in the next development
-                stage.
+            <div class="alert alert-success" role="status">
+                <?= escapeText($success) ?>
             </div>
 
         <?php endif; ?>
 
-    <?php endif; ?>
+        <?php if ($error !== ""): ?>
 
-</div>
+            <div class="alert alert-error" role="alert">
+                <?= escapeText($error) ?>
+            </div>
 
+        <?php endif; ?>
+
+        <?php if ($profile): ?>
+
+            <section class="card">
+
+                <h2>My Profile</h2>
+
+                <div class="details">
+
+                    <?php foreach ($fields as $fieldName => $value): ?>
+
+                        <div class="detail">
+
+                            <span class="detail-label">
+                                <?= escapeText($fieldName) ?>
+                            </span>
+
+                            <span class="detail-value">
+                                <?= escapeText($value) ?>
+                            </span>
+
+                        </div>
+
+                    <?php endforeach; ?>
+
+                </div>
+
+            </section>
+
+            <?php if ($role === "donor"): ?>
+
+                <section class="card">
+
+                    <h2>Update My Availability</h2>
+
+                    <p class="form-description">
+                        Let the system know whether you are
+                        currently available to be contacted
+                        about potential blood donation requests.
+                    </p>
+
+                    <form
+                        method="POST"
+                        action="dashboard.php"
+                        class="profile-form"
+                    >
+
+                        <input
+                            type="hidden"
+                            name="csrf_token"
+                            value="<?= escapeText(
+                                $_SESSION['availability_csrf']
+                            ) ?>"
+                        >
+
+                        <label for="availability">
+                            Availability Status
+                        </label>
+
+                        <select
+                            id="availability"
+                            name="availability"
+                            required
+                        >
+
+                            <option
+                                value="1"
+                                <?= (int) $profile["availability"] === 1
+                                    ? "selected" : "" ?>
+                            >
+                                Available
+                            </option>
+
+                            <option
+                                value="0"
+                                <?= (int) $profile["availability"] === 0
+                                    ? "selected" : "" ?>
+                            >
+                                Unavailable
+                            </option>
+
+                        </select>
+
+                        <button type="submit">
+                            Save Availability
+                        </button>
+
+                    </form>
+
+                    <div class="note">
+                        Availability indicates willingness to
+                        be contacted. It does not confirm
+                        medical eligibility to donate blood.
+                    </div>
+
+                </section>
+
+            <?php else: ?>
+
+                <section class="card">
+
+                    <h2>My Blood Group</h2>
+
+                    <p class="form-description">
+                        Save your blood group if it has
+                        been confirmed.
+                    </p>
+
+                    <form
+                        method="POST"
+                        action="dashboard.php"
+                        class="profile-form"
+                    >
+
+                        <input
+                            type="hidden"
+                            name="csrf_token"
+                            value="<?= escapeText(
+                                $_SESSION['blood_group_csrf']
+                            ) ?>"
+                        >
+
+                        <label for="patient_blood_group">
+                            Blood Group
+                        </label>
+
+                        <select
+                            id="patient_blood_group"
+                            name="blood_group"
+                            required
+                        >
+
+                            <option value="">
+                                Select Blood Group
+                            </option>
+
+                            <?php foreach ($bloodGroups as $group): ?>
+
+                                <option
+                                    value="<?= escapeText($group) ?>"
+                                    <?= ($profile["blood_group"] ?? "") === $group
+                                        ? "selected" : "" ?>
+                                >
+                                    <?= escapeText($group) ?>
+                                </option>
+
+                            <?php endforeach; ?>
+
+                        </select>
+
+                        <button type="submit">
+                            Save Blood Group
+                        </button>
+
+                    </form>
+
+                </section>
+
+                <section class="card">
+
+                    <h2>My Blood Requests</h2>
+
+                    <p class="service-description">
+                        View the latest five blood requests submitted
+                        through your account and check their current status.
+                    </p>
+
+                    <?php if (!empty($recentRequests)): ?>
+
+                        <div class="request-table-wrap">
+
+                            <table class="request-table">
+
+                                <thead>
+                                    <tr>
+                                        <th>Request ID</th>
+                                        <th>Hospital</th>
+                                        <th>Blood Group</th>
+                                        <th>Quantity</th>
+                                        <th>Request Date</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+
+                                <tbody>
+
+                                    <?php foreach ($recentRequests as $request): ?>
+
+                                        <?php
+                                        $requestId = "REQ-" . str_pad(
+                                            (string) (int) $request["request_id"],
+                                            4,
+                                            "0",
+                                            STR_PAD_LEFT
+                                        );
+
+                                        $status = (string) $request["status"];
+                                        $statusClass = $statusClasses[$status] ?? "pending";
+
+                                        $requestDate = "Not recorded";
+
+                                        if (!empty($request["request_date"])) {
+                                            $timestamp = strtotime(
+                                                (string) $request["request_date"]
+                                            );
+
+                                            if ($timestamp !== false) {
+                                                $requestDate = date(
+                                                    "d M Y, h:i A",
+                                                    $timestamp
+                                                );
+                                            }
+                                        }
+                                        ?>
+
+                                        <tr>
+                                            <td class="request-id">
+                                                <?= escapeText($requestId) ?>
+                                            </td>
+
+                                            <td>
+                                                <span class="request-hospital">
+                                                    <?= escapeText($request["hospital_name"]) ?>
+                                                </span>
+                                                <span class="hospital-district">
+                                                    <?= escapeText($request["hospital_district"]) ?>
+                                                </span>
+                                            </td>
+
+                                            <td>
+                                                <?= escapeText($request["blood_group"]) ?>
+                                            </td>
+
+                                            <td>
+                                                <?= escapeText($request["quantity_bags"]) ?>
+                                                <?= (int) $request["quantity_bags"] === 1
+                                                    ? "bag"
+                                                    : "bags" ?>
+                                            </td>
+
+                                            <td>
+                                                <?= escapeText($requestDate) ?>
+                                            </td>
+
+                                            <td>
+                                                <span class="request-status status-<?= escapeText($statusClass) ?>">
+                                                    <?= escapeText($status) ?>
+                                                </span>
+                                            </td>
+                                        </tr>
+
+                                    <?php endforeach; ?>
+
+                                </tbody>
+
+                            </table>
+
+                        </div>
+
+                    <?php else: ?>
+
+                        <div class="empty-requests">
+                            You have not submitted any blood requests yet.
+                            Your requests will appear here after submission.
+                        </div>
+
+                    <?php endif; ?>
+
+                    <div class="request-links">
+
+                        <a
+                            href="my-requests.php"
+                            class="secondary-link"
+                        >
+                            View All Requests
+                        </a>
+
+                        <a
+                            href="create-request.php"
+                            class="action-button"
+                        >
+                            Submit Blood Request
+                        </a>
+
+                    </div>
+
+                </section>
+
+                <section class="card">
+
+                    <h2>Find Available Donors</h2>
+
+                    <p class="service-description">
+                        Search registered donors by blood group
+                        and district. Only donors marked as
+                        available appear in the results.
+                    </p>
+
+                    <a
+                        href="search-donors.php"
+                        class="action-button"
+                    >
+                        Search Available Donors &rarr;
+                    </a>
+
+                </section>
+
+                <div class="note">
+                    Your profile blood group is separate
+                    from the blood group you select when
+                    submitting a request for yourself
+                    or someone else.
+                </div>
+
+            <?php endif; ?>
+
+        <?php endif; ?>
+
+    </div>
 </main>
 
 <footer>
