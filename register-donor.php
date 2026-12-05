@@ -133,15 +133,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
             $donorStatement = $pdo->prepare(
                 "INSERT INTO donors
-                 (user_id, name, email, age, blood_group,
-                  district, phone, availability)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, 1)"
+                 (user_id, age, blood_group, district, phone, availability)
+                 VALUES (?, ?, ?, ?, ?, 1)"
             );
 
             $donorStatement->execute([
                 $userId,
-                $values["name"],
-                $values["email"],
                 $age,
                 $values["blood_group"],
                 $values["district"],
@@ -182,6 +179,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
 <meta charset="UTF-8">
 <meta name="viewport"
@@ -418,6 +416,7 @@ footer {
 
 <header>
     <div class="container nav">
+
         <a href="index.php" class="logo">
             Blood Donation.
         </a>
@@ -425,6 +424,7 @@ footer {
         <a href="index.php" class="back">
             &larr; Back to Home
         </a>
+
     </div>
 </header>
 
@@ -445,8 +445,10 @@ footer {
         </div>
 
         <?php if ($success): ?>
+
             <div class="alert alert-success" role="status">
                 <strong>Registration Successful</strong>
+
                 <div>
                     Your donor account has been created
                     successfully. You can now sign in
@@ -458,11 +460,15 @@ footer {
                     Sign In &rarr;
                 </a>
             </div>
+
         <?php endif; ?>
 
         <?php if (!empty($errors)): ?>
+
             <div class="alert alert-error" role="alert">
+
                 <strong>Please correct these errors:</strong>
+
                 <ul>
                     <?php foreach ($errors as $error): ?>
                         <li>
@@ -470,106 +476,186 @@ footer {
                         </li>
                     <?php endforeach; ?>
                 </ul>
+
             </div>
+
         <?php endif; ?>
 
         <div class="form-box">
+
             <h2>Your Information</h2>
 
             <form method="POST"
                   action="register-donor.php">
 
-                <input type="hidden"
-                       name="csrf_token"
-                       value="<?= escapeText($_SESSION['csrf_token']) ?>">
+                <input
+                    type="hidden"
+                    name="csrf_token"
+                    value="<?= escapeText($_SESSION['csrf_token']) ?>"
+                >
 
                 <div class="form-grid">
 
                     <div class="field full">
-                        <label for="name">Full Name</label>
-                        <input type="text" id="name"
-                               name="name" required
-                               maxlength="100"
-                               autocomplete="name"
-                               value="<?= escapeText($values['name']) ?>"
-                               placeholder="Enter your full name">
+
+                        <label for="name">
+                            Full Name
+                        </label>
+
+                        <input
+                            type="text"
+                            id="name"
+                            name="name"
+                            required
+                            maxlength="100"
+                            autocomplete="name"
+                            value="<?= escapeText($values['name']) ?>"
+                            placeholder="Enter your full name"
+                        >
+
                     </div>
 
                     <div class="field">
-                        <label for="email">Email Address</label>
-                        <input type="email" id="email"
-                               name="email" required
-                               maxlength="150"
-                               autocomplete="email"
-                               value="<?= escapeText($values['email']) ?>"
-                               placeholder="name@example.com">
+
+                        <label for="email">
+                            Email Address
+                        </label>
+
+                        <input
+                            type="email"
+                            id="email"
+                            name="email"
+                            required
+                            maxlength="150"
+                            autocomplete="email"
+                            value="<?= escapeText($values['email']) ?>"
+                            placeholder="name@example.com"
+                        >
+
                     </div>
 
                     <div class="field">
-                        <label for="age">Age</label>
-                        <input type="number" id="age"
-                               name="age" min="18" max="100"
-                               required
-                               value="<?= escapeText($values['age']) ?>"
-                               placeholder="Your age">
+
+                        <label for="age">
+                            Age
+                        </label>
+
+                        <input
+                            type="number"
+                            id="age"
+                            name="age"
+                            min="18"
+                            max="100"
+                            required
+                            value="<?= escapeText($values['age']) ?>"
+                            placeholder="Your age"
+                        >
+
                     </div>
 
                     <div class="field">
-                        <label for="blood_group">Blood Group</label>
-                        <select id="blood_group"
-                                name="blood_group" required>
+
+                        <label for="blood_group">
+                            Blood Group
+                        </label>
+
+                        <select
+                            id="blood_group"
+                            name="blood_group"
+                            required
+                        >
+
                             <option value="">
                                 Select blood group
                             </option>
 
                             <?php foreach ($bloodGroups as $group): ?>
-                                <option value="<?= escapeText($group) ?>"
+
+                                <option
+                                    value="<?= escapeText($group) ?>"
                                     <?= $values["blood_group"] === $group
-                                        ? "selected" : "" ?>>
+                                        ? "selected" : "" ?>
+                                >
                                     <?= escapeText($group) ?>
                                 </option>
+
                             <?php endforeach; ?>
+
                         </select>
+
                     </div>
 
                     <div class="field">
-                        <label for="district">District</label>
-                        <input type="text" id="district"
-                               name="district" required
-                               maxlength="100"
-                               value="<?= escapeText($values['district']) ?>"
-                               placeholder="Example: Dhaka">
+
+                        <label for="district">
+                            District
+                        </label>
+
+                        <input
+                            type="text"
+                            id="district"
+                            name="district"
+                            required
+                            maxlength="100"
+                            value="<?= escapeText($values['district']) ?>"
+                            placeholder="Example: Dhaka"
+                        >
+
                     </div>
 
                     <div class="field full">
-                        <label for="phone">Phone Number</label>
-                        <input type="tel" id="phone"
-                               name="phone" required
-                               maxlength="16"
-                               autocomplete="tel"
-                               value="<?= escapeText($values['phone']) ?>"
-                               placeholder="Example: 01712345678">
+
+                        <label for="phone">
+                            Phone Number
+                        </label>
+
+                        <input
+                            type="tel"
+                            id="phone"
+                            name="phone"
+                            required
+                            maxlength="16"
+                            autocomplete="tel"
+                            value="<?= escapeText($values['phone']) ?>"
+                            placeholder="Example: 01712345678"
+                        >
+
                     </div>
 
                     <div class="field">
-                        <label for="password">Password</label>
-                        <input type="password" id="password"
-                               name="password" required
-                               minlength="8"
-                               autocomplete="new-password"
-                               placeholder="At least 8 characters">
+
+                        <label for="password">
+                            Password
+                        </label>
+
+                        <input
+                            type="password"
+                            id="password"
+                            name="password"
+                            required
+                            minlength="8"
+                            autocomplete="new-password"
+                            placeholder="At least 8 characters"
+                        >
+
                     </div>
 
                     <div class="field">
+
                         <label for="confirm_password">
                             Confirm Password
                         </label>
-                        <input type="password"
-                               id="confirm_password"
-                               name="confirm_password"
-                               required minlength="8"
-                               autocomplete="new-password"
-                               placeholder="Repeat password">
+
+                        <input
+                            type="password"
+                            id="confirm_password"
+                            name="confirm_password"
+                            required
+                            minlength="8"
+                            autocomplete="new-password"
+                            placeholder="Repeat password"
+                        >
+
                     </div>
 
                 </div>
@@ -586,6 +672,7 @@ footer {
                 </button>
 
             </form>
+
         </div>
 
     </div>
