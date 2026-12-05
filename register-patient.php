@@ -147,14 +147,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
             $patientStatement = $pdo->prepare(
                 "INSERT INTO patients
-                 (user_id, name, email, age, blood_group, district, phone)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)"
+                 (user_id, age, blood_group, district, phone)
+                 VALUES (?, ?, ?, ?, ?)"
             );
 
             $patientStatement->execute([
                 $userId,
-                $values["name"],
-                $values["email"],
                 $age,
                 $values["blood_group"] !== ""
                     ? $values["blood_group"]
