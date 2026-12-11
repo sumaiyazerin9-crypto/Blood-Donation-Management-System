@@ -1,0 +1,48 @@
+:root { --red:#8c2634; --dark:#6f1b29; --cream:#f7f5f1; --ink:#262626; --gray:#686868; --border:#e4ded6; }
+
+* { box-sizing:border-box; }
+body { margin:0; font-family:Arial,Helvetica,sans-serif; color:var(--ink); background:var(--cream); }
+a { text-decoration:none; }
+.container { width:min(850px,90%); margin:auto; }
+
+/* Navigation */
+header { background:#fff; border-bottom:1px solid var(--border); padding:22px 0; }
+.nav { display:flex; justify-content:space-between; align-items:center; gap:16px; }
+.logo { color:var(--red); font:bold 23px Georgia,serif; }
+.back { color:var(--gray); font-size:13px; }
+.back:hover { color:var(--red); }
+
+/* Page layout */
+main { padding:64px 0 85px; min-height:75vh; }
+.eyebrow { color:var(--red); text-transform:uppercase; letter-spacing:2px; font-size:11px; font-weight:bold; }
+h1 { margin:15px 0; font:normal clamp(34px,5vw,48px) Georgia,serif; }
+.intro { color:var(--gray); font-size:15px; line-height:1.7; margin-bottom:30px; }
+.card { border:1px solid var(--border); padding:35px; background:#fff; }
+h2 { font:normal 25px Georgia,serif; margin:0 0 25px; }
+
+/* Request form */
+.form-grid { display:grid; grid-template-columns:1fr 1fr; gap:22px; }
+.field label { display:block; font-size:13px; font-weight:bold; margin-bottom:10px; }
+.field select,.field input { width:100%; border:1px solid #d6d3ce; border-radius:3px; background:#fff; color:var(--ink); padding:14px; font:14px Arial,sans-serif; }
+.field select:focus,.field input:focus { outline:1px solid var(--red); border-color:var(--red); }
+.full { grid-column:1/-1; }
+
+button { margin-top:27px; border:0; padding:15px 27px; background:var(--red); color:#fff; font:bold 13px Arial,sans-serif; cursor:pointer; }
+button:hover { background:var(--dark); }
+button:disabled { opacity:.6; cursor:not-allowed; }
+
+/* Feedback messages */
+.message { padding:17px 20px; margin-bottom:22px; line-height:1.6; font-size:14px; }
+.error { background:#fff0f1; color:var(--red); border:1px solid #eac5cc; }
+.success { background:#eaf7ee; color:#225b34; border:1px solid #b5d9bf; }
+.note { margin-top:22px; color:var(--gray); background:#fff; border-left:3px solid var(--red); padding:19px; font-size:13px; line-height:1.7; }
+
+footer { padding:25px; text-align:center; border-top:1px solid var(--border); font-size:12px; color:var(--gray); }
+
+/* Responsive layout */
+@media(max-width:600px) {
+    main { padding:44px 0; }
+    .card { padding:24px; }
+    .form-grid { grid-template-columns:1fr; }
+    .full { grid-column:auto; }
+}
