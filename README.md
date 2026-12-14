@@ -1,16 +1,16 @@
 # Online Blood Donation Management System
 
-A database-driven web application designed to connect blood donors,
-patients and hospitals through a centralized platform for managing
-blood requests and donation records.
+A database-driven web application designed to connect blood donors, patients and hospitals through a centralized platform for managing blood requests and donation records.
 
 ## Academic Information
 
 | Information | Details |
 |-------------|---------|
 | University | Northern University Bangladesh |
+| Department | Computer Science and Engineering |
 | Course | Database Management System Lab |
 | Course Code | CSE 2367 |
+| Section | 5C |
 | Team Name | Real Panda |
 
 ## Team Members
@@ -27,7 +27,8 @@ blood requests and donation records.
 - Maintain organized donor, patient and donation records.
 - Track blood request status and fulfillment.
 - Reduce manual record-keeping.
-- Implement relational database concepts in a functional web application.
+- Maintain data integrity through relational database constraints.
+- Implement database management concepts in a functional web application.
 
 ## Functional Modules
 
@@ -53,7 +54,7 @@ blood requests and donation records.
 - Approve or reject pending requests
 - Record confirmed blood donations
 - Track requested and donated blood bags
-- Automatically update fulfilled requests
+- Automatically update request status upon fulfillment
 
 ### 4. Admin Module
 
@@ -62,6 +63,46 @@ blood requests and donation records.
 - Create hospital accounts
 - View registered users and hospitals
 - Monitor blood requests and donation records
+
+## Application Screenshots
+
+The following screenshots demonstrate the user interface and functional modules of the completed system.
+
+### 1. Homepage
+
+The main landing page introduces the system and provides access to registration and login.
+
+![Homepage](db_screenshots/homepage.png)
+
+### 2. Donor Dashboard
+
+Donors can view their profile information, manage donation availability and track their donation history.
+
+![Donor Dashboard](db_screenshots/donor-dashboard.png)
+
+### 3. Patient Dashboard
+
+Patients can manage their blood group information, search for available donors and access blood request services.
+
+![Patient Dashboard](db_screenshots/patient-dashboard.png)
+
+### 4. Patient Blood Requests
+
+Patients can view submitted blood requests and monitor their current status.
+
+![Patient Blood Requests](db_screenshots/patient-blood_request.png)
+
+### 5. Hospital Dashboard
+
+Hospitals can review incoming blood requests, approve or reject requests, record confirmed donations and monitor request fulfillment.
+
+![Hospital Dashboard](db_screenshots/hospital-dashboard.png)
+
+### 6. Admin Dashboard
+
+Administrators can monitor system statistics, manage hospital account creation and view registered users, blood requests and donation records.
+
+![Admin Dashboard](db_screenshots/admin-dashboard.png)
 
 ## Technologies Used
 
@@ -73,12 +114,15 @@ blood requests and donation records.
 | MySQL / MariaDB | Database management |
 | PDO | Database connectivity |
 | XAMPP | Local development environment |
+| phpMyAdmin | Database administration |
+| Visual Studio Code | Code development |
 | GitHub | Version control and collaboration |
 
 ## Database Design
 
-The database consists of six relational tables connected through
-primary keys and foreign keys.
+The database consists of six relational tables, three database views and eight foreign key constraints.
+
+Primary keys, foreign keys and unique constraints are used to maintain relationships and ensure data integrity.
 
 ### Database Tables
 
@@ -91,6 +135,19 @@ primary keys and foreign keys.
 | blood_requests | Blood requests and their status |
 | donations | Recorded blood donations |
 
+### Database Operations
+
+| Table | Operations |
+|-------|------------|
+| users | INSERT, SELECT |
+| donors | INSERT, SELECT, UPDATE |
+| patients | INSERT, SELECT, UPDATE |
+| hospitals | INSERT, SELECT |
+| blood_requests | INSERT, SELECT, UPDATE |
+| donations | INSERT, SELECT |
+
+DELETE operations are not implemented through the application. Existing donation and blood request records are retained for historical tracking.
+
 ### Database Views
 
 | View | Description |
@@ -99,10 +156,27 @@ primary keys and foreign keys.
 | patient_details | Combined user and patient information |
 | hospital_details | Combined user and hospital information |
 
+### JOIN Operations
+
+The system uses INNER JOIN and LEFT JOIN operations to retrieve related information from multiple database tables.
+
+| Functionality | Tables Involved |
+|---------------|-----------------|
+| User authentication | users, hospitals |
+| Donor profile | users, donors |
+| Patient profile | users, patients |
+| Hospital profile | users, hospitals |
+| Donor search | donors, users |
+| Patient request history | users, patients, blood_requests, hospitals |
+| Hospital request management | blood_requests, patients, users |
+| Donor donation history | donations, blood_requests, hospitals |
+| Admin donation records | donations, donors, users, blood_requests, hospitals |
+
+These operations allow the system to retrieve meaningful information without unnecessarily duplicating data.
+
 ### Entity Relationship Diagram (ERD)
 
-The following diagram represents the database entities,
-attributes and relationships used in the system.
+The following diagram represents the database entities, attributes and relationships used in the system.
 
 ![Entity Relationship Diagram](ERD.png)
 
@@ -111,26 +185,38 @@ attributes and relationships used in the system.
 - Primary keys
 - Foreign keys
 - Unique constraints
-- One-to-one relationships
-- One-to-many relationships
+- Referential integrity
+- One-to-one and one-to-many relationships
 - Relational database normalization
 - INNER JOIN and LEFT JOIN
 - Database views
 - Aggregate functions
+- Subqueries
 - Transactions
 - INSERT, SELECT and UPDATE operations
 
 ## System Workflow
 
 1. A donor registers and updates their availability.
-2. A patient registers and searches for available donors.
+2. A patient registers and searches for available donors by blood group and district.
 3. The patient submits a blood request to a registered hospital.
 4. The hospital reviews and approves or rejects the request.
-5. The hospital records confirmed blood donations.
-6. The request becomes fulfilled when the required number of
-   blood bags has been recorded.
-7. The administrator monitors users, hospitals, blood requests
-   and donation records.
+5. The hospital records confirmed blood donations for approved requests.
+6. The system tracks the number of recorded donations against the requested quantity.
+7. The request automatically becomes fulfilled when the required number of blood bags has been recorded.
+8. The administrator monitors users, hospitals, blood requests and donation records.
+
+### Blood Request Status Flow
+
+    Pending
+       |
+       |---- Rejected
+       |
+    Approved
+       |
+    Donation Recording
+       |
+    Fulfilled
 
 ## Project Structure
 
@@ -156,6 +242,14 @@ attributes and relationships used in the system.
     |   |-- functions.php
     |   |-- header.php
     |   |-- footer.php
+    |
+    |-- db_screenshots/
+    |   |-- homepage.png
+    |   |-- donor-dashboard.png
+    |   |-- patient-dashboard.png
+    |   |-- patient-blood_request.png
+    |   |-- hospital-dashboard.png
+    |   |-- admin-dashboard.png
     |
     |-- index.php
     |-- login.php
@@ -234,7 +328,7 @@ Default local XAMPP configuration:
 | Username | root |
 | Password | Empty |
 
-Update these settings if your local environment differs.
+Update these settings if your local environment differs. The default configuration is intended for local development only.
 
 ### Step 6: Run the Project
 
@@ -242,17 +336,28 @@ Open the following address in your browser:
 
     http://localhost/blood-donation-system/
 
-## Security Features
+## Security and Data Integrity
 
 - Password hashing and verification
 - PHP session-based authentication
 - Role-based access control
-- PDO prepared statements
+- PDO prepared statements to prevent SQL injection
 - Server-side input validation
 - CSRF protection
 - HTML output escaping
-- Transaction-based donation recording
+- Unique email constraints
+- Foreign key constraints
+- Transaction-based account creation and donation recording
 - Duplicate donor prevention within the same blood request
+- Prevention of recording donations beyond the requested quantity
+
+## Current Limitations
+
+- The application is designed for local development using XAMPP.
+- Donor searching is based on exact blood group and district filters.
+- Clinical blood compatibility and donor eligibility screening are not implemented.
+- Automated email and SMS notifications are not available.
+- Blood inventory management is not included.
 
 ## Future Improvements
 
@@ -262,18 +367,19 @@ Open the following address in your browser:
 - Geographic proximity-based donor searching
 - Blood inventory management
 - Online hospital verification
+- Secure online deployment
 
 ## Project Scope
 
-This system has been developed for academic purposes using
-demonstration data. It demonstrates the practical implementation
-of database management concepts through a functional web application.
+This system has been developed for academic purposes using demonstration data. It demonstrates the practical implementation of database management concepts through a functional web application.
 
 The system is not intended for live medical or clinical use.
 
 ---
 
 Developed by **Team Real Panda**
+
+Department of Computer Science and Engineering
 
 Northern University Bangladesh
 
